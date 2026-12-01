@@ -1,12 +1,13 @@
 # Credits
 
-Dit project bevat geen code of assets van IO Interactive. Het leunt op het werk van de open-source community rond de Glacier 1-engine. Waar logica uit deze projecten is overgenomen of vertaald, staat dat hieronder en in een commentaar bij de betreffende code.
+This project contains no code or assets from IO Interactive. It builds on the work of the open-source community around the Glacier 1 engine. Where logic from these projects is adopted or translated, it is listed below and noted in a comment at the relevant code.
 
-| Project | Licentie | Gebruikt voor |
+| Project | License | Used for |
 |---|---|---|
-| [ReGlacier/BMEdit](https://github.com/ReGlacier/BMEdit) | MIT | Primaire referentie voor levelformaten (nog niets overgenomen) |
-| [ReGlacier/HBM_GMSTool](https://github.com/ReGlacier/HBM_GMSTool) | zie repo | Referentie GMS-formaat (nog niets overgenomen) |
-| [ReGlacier/HBM_PRPTool](https://github.com/ReGlacier/HBM_PRPTool) | zie repo | Referentie PRP-formaat (nog niets overgenomen) |
-| [ReGlacier/ReHitman](https://github.com/ReGlacier/ReHitman) | zie repo | Achtergrond Glacier 1-engine |
+| [ReGlacier/BMEdit](https://github.com/ReGlacier/BMEdit) | MIT | Primary reference for level formats (nothing adopted yet) |
+| [ReGlacier/HBM_GMSTool](https://github.com/ReGlacier/HBM_GMSTool) | see repo | Reference for the GMS format (nothing adopted yet) |
+| [ReGlacier/HBM_PRPTool](https://github.com/ReGlacier/HBM_PRPTool) | see repo | Reference for the PRP format (nothing adopted yet) |
+| [ReGlacier/ReHitman](https://github.com/ReGlacier/ReHitman) | see repo | Background on the Glacier 1 engine |
+| [ReGlacier/ReHitmanTools](https://github.com/ReGlacier/ReHitmanTools) | GPLv2 | Read-only reference (e.g. TEX layout). No code ported. |
 
 Libraries: [three.js](https://threejs.org/) (MIT), [fflate](https://github.com/101arrowz/fflate) (MIT), [Vite](https://vite.dev/) (MIT), [Vitest](https://vitest.dev/) (MIT).

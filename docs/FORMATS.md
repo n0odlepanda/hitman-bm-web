@@ -1,3 +1,3 @@
-# Bestandsformaten (Hitman: Blood Money, Glacier 1)
+# File formats (Hitman: Blood Money, Glacier 1)
 
-Wordt ingevuld in stap 0 (recon).
+To be filled in during step 0 (recon).

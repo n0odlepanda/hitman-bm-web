@@ -1,37 +1,41 @@
 # CLAUDE.md
 
-## Doel
-Browser-engine die de originele bestanden van **Hitman: Blood Money (PC, 2006, Glacier 1)** inleest en levels tekent. Later 47, NPC's, een speelbare missie. Clean recreatie zoals OpenMW: eigen code, originele data van de speler.
+## Goal
+A browser engine that reads the original files of **Hitman: Blood Money (PC, 2006, Glacier 1)** and renders its levels. Later 47, NPCs, a playable mission. Clean recreation like OpenMW: our own code, original data supplied by the player.
 
-## Harde regels (nooit breken)
-1. **Geen game-assets in de repo of op een server.** Ook geen geëxtraheerde bestanden. `.gitignore` dekt `/gamedata`, `/exports`, `*.ZIP`, `*.PRM`, `*.TEX`, `*.GMS`, `*.PRP`, `*.BUF`, `*.ANM`, `*.SND` enz. Draai `git status` voor elke commit en check dat er niets uit het spel gestaged is.
-2. **De speler levert zijn eigen installatie.** `showDirectoryPicker` (handle in IndexedDB) met fallback `<input webkitdirectory>`. Alles lokaal, niets uploaden.
-3. **Geen gedecompileerde code van de .exe.** Ghidra e.d. alleen als referentie om gedrag te begrijpen. Alles zelf schrijven.
-4. **Geen gelekte broncode.**
-5. README houdt de disclaimer (onofficieel, niet verbonden aan IOI, eigen legale kopie nodig).
-6. Commits **mogen** een `Co-Authored-By: Claude`-regel hebben (toegestaan door de maintainer op 2026-12-01).
-7. De installatiemap (`HBM_PATH`) alleen **lezen**, nooit schrijven.
+## Language
+Everything in the repo is in **English**: code, comments, commit messages, docs, viewer UI text. Chat reports to the maintainer are in **Dutch**.
 
-## Gamedata
+## Hard rules (never break)
+1. **No game assets in the repo or on a server.** No extracted files either. `.gitignore` covers `/gamedata`, `/exports`, `*.ZIP`, `*.PRM`, `*.TEX`, `*.GMS`, `*.PRP`, `*.BUF`, `*.ANM`, `*.SND` etc. Run `git status` before every commit and check nothing from the game is staged.
+2. **The player supplies their own install.** `showDirectoryPicker` (handle in IndexedDB) with fallback `<input webkitdirectory>`. Everything local, nothing uploaded.
+3. **No decompiled code from the .exe.** Ghidra etc. only as a reference to understand behaviour. Write everything ourselves.
+4. **No leaked source code.**
+5. README keeps the disclaimer (unofficial, not affiliated with IOI, own legal copy required).
+6. Commits **may** carry a `Co-Authored-By: Claude` line (allowed by the maintainer on 2026-12-01).
+7. The install folder (`HBM_PATH`) is **read-only**, never write to it.
+8. **License hygiene:** BMEdit is MIT (logic may be ported with attribution). ReHitmanTools is **GPLv2**: read it for understanding only, do not port or translate its code.
+
+## Game data
 - `HBM_PATH` in `.env.local` (gitignored): `C:\Program Files (x86)\Steam\steamapps\common\Hitman Blood Money`
-- `GameFileSource` (`src/io/`): `DevSource` (Vite-plugin `vite-plugin-gamedata.ts`, `apply: "serve"`) en `PickerSource` (`HandleSource` + `FileListSource`). `selectSource.ts` kiest automatisch.
-- Eerste testlevel: `Scenes/M00/M00_main.ZIP` (tutorial).
+- `GameFileSource` (`src/io/`): `DevSource` (Vite plugin `vite-plugin-gamedata.ts`, `apply: "serve"`) and `PickerSource` (`HandleSource` + `FileListSource`). `selectSource.ts` picks automatically.
+- First test level: `Scenes/M00/M00_main.ZIP` (tutorial).
 
-## Stack en conventies
-- Vite + TypeScript strict + Three.js + fflate + Vitest. TS 7 (`tsc` = Go-port).
-- Parsers in `src/formats/*`: alleen `ArrayBuffer`/`DataView`, geen Node-API's.
-- Tests op echte bestanden: `describe.skipIf(!process.env.HBM_PATH)`.
-- `tools/inspect.ts`: CLI voor tree/hexdump. Exports alleen naar `/exports` (gitignored).
-- Bij overgenomen/vertaalde logica uit MIT-code: bronvermelding in de code én in `CREDITS.md`.
-- Bij twijfel over een formaat: hexdump, hypothese in `docs/FORMATS.md`, testen. Niets verzinnen. Na 3 mislukte pogingen stoppen en rapporteren; noteer in `docs/DEAD_ENDS.md`.
-- Kleine commits per werkend stukje.
+## Stack and conventions
+- Vite + TypeScript strict + Three.js + fflate + Vitest. TS 7 (`tsc` is the Go port).
+- Parsers in `src/formats/*`: `ArrayBuffer`/`DataView` only, no Node APIs.
+- Tests on real files: `describe.skipIf(!process.env.HBM_PATH)`.
+- `tools/inspect.ts`: CLI for tree/hexdump. Exports only to `/exports` (gitignored).
+- For logic adopted/translated from MIT code: attribution in the code and in `CREDITS.md`.
+- When unsure about a format: hexdump, hypothesis in `docs/FORMATS.md`, test. Don't make things up. After 3 failed attempts stop and report; record it in `docs/DEAD_ENDS.md`.
+- Small commits per working piece.
 
-## Huidige fase
-Fase 1. Na elke stap stoppen en rapporteren.
+## Current phase
+Phase 1. Stop and report after each step.
 - [x] Setup
-- [ ] Stap 0: recon (install-structuur, BMEdit lezen, `docs/FORMATS.md`)
-- [ ] Stap 1: level-ZIP's lezen (CLI + viewer)
-- [ ] Stap 2: geometrie (PRM?) → glTF-export lokaal
-- [ ] Stap 3: textures (TEX, DXT, mipmaps)
-- [ ] Stap 4: scene (GMS/PRP, transforms)
-- [ ] Stap 5: browser-viewer met levelkeuze en vrij vliegen. Mijlpaal: tutorial getextured in de browser.
+- [ ] Step 0: recon (install structure, read BMEdit, `docs/FORMATS.md`)
+- [ ] Step 1: read level ZIPs (CLI + viewer)
+- [ ] Step 2: geometry (PRM) → local glTF export
+- [ ] Step 3: textures (TEX, DXT, mipmaps)
+- [ ] Step 4: scene (GMS/PRP, transforms)
+- [ ] Step 5: browser viewer with level select and free fly. Milestone: tutorial textured in the browser.

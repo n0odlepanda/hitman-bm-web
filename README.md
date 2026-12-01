@@ -1,31 +1,31 @@
 # hitman-bm-web
 
-Een eigen engine in de browser die de **originele gamebestanden van Hitman: Blood Money (PC, 2006)** inleest en de levels tekent. Zelfde model als [OpenMW](https://openmw.org/): eigen code, originele data die je zelf aanlevert.
+A custom browser engine that reads the **original game files of Hitman: Blood Money (PC, 2006)** and renders its levels. Same model as [OpenMW](https://openmw.org/): our own code, original data that you supply yourself.
 
-> **Disclaimer.** Dit is een onofficieel fanproject. Het is niet verbonden aan, goedgekeurd door of gesponsord door IO Interactive of andere rechthebbenden. "Hitman" en "Hitman: Blood Money" zijn handelsmerken van hun eigenaars. Dit project bevat **geen** game-assets en verspreidt ze ook niet. Je hebt een **eigen legale kopie** van Hitman: Blood Money (PC) nodig.
+> **Disclaimer.** This is an unofficial fan project. It is not affiliated with, endorsed by, or sponsored by IO Interactive or any other rights holder. "Hitman" and "Hitman: Blood Money" are trademarks of their respective owners. This project contains **no** game assets and does not distribute them. You need your **own legal copy** of Hitman: Blood Money (PC).
 
 ## Status
 
-Fase 1, setup en recon. De viewer vindt je installatie en telt de bestanden. Levels tekenen komt in de volgende stappen (zie [CLAUDE.md](CLAUDE.md)).
+Phase 1, setup and recon. The viewer finds your installation and counts its files. Rendering levels comes in the next steps (see [CLAUDE.md](CLAUDE.md)).
 
-## Hoe het werkt voor spelers
+## How it works for players
 
-1. Open de site in een Chromium-browser (Chrome, Edge).
-2. Klik op **"Kies je Hitman: Blood Money-map"** en kies de installatiemap, bijvoorbeeld
+1. Open the site in a Chromium browser (Chrome, Edge).
+2. Click **"Choose your Hitman: Blood Money folder"** and select the install folder, for example
    `C:\Program Files (x86)\Steam\steamapps\common\Hitman Blood Money`.
-3. Alles wordt **lokaal in je browser** gelezen. Er wordt niets geüpload. De browser onthoudt de map (IndexedDB), dus je kiest hem maar één keer.
+3. Everything is read **locally in your browser**. Nothing is uploaded. The browser remembers the folder (IndexedDB), so you only pick it once.
 
-Firefox en Safari hebben geen `showDirectoryPicker`. Daar val je terug op een gewone mapkiezer (`<input webkitdirectory>`), die je bij elk bezoek opnieuw gebruikt.
+Firefox and Safari don't have `showDirectoryPicker`. There you fall back to a regular folder input (`<input webkitdirectory>`), which you use again on every visit.
 
-## Lokaal ontwikkelen
+## Local development
 
-Vereist: Node 20+ en een eigen installatie van het spel.
+Requires Node 20+ and your own installation of the game.
 
 ```powershell
 npm install
 ```
 
-Maak `.env.local` aan (staat in `.gitignore`):
+Create `.env.local` (it is in `.gitignore`):
 
 ```
 HBM_PATH=C:\Program Files (x86)\Steam\steamapps\common\Hitman Blood Money
@@ -35,49 +35,49 @@ HBM_PATH=C:\Program Files (x86)\Steam\steamapps\common\Hitman Blood Money
 npm run dev
 ```
 
-In dev serveert een Vite-plugin je installatie read-only onder `/gamedata/` (alleen op `localhost`, met bescherming tegen path traversal). De viewer gebruikt die automatisch, zodat je niets hoeft te kiezen. In een productie-build bestaat die plugin niet.
+In dev, a Vite plugin serves your installation read-only under `/gamedata/` (on `localhost` only, with path traversal protection). The viewer picks it up automatically, so you don't have to choose anything. The plugin does not exist in a production build.
 
-Andere commando's:
+Other commands:
 
-| Commando | Wat |
+| Command | What |
 |---|---|
-| `npm test` | Vitest. Tests op echte bestanden draaien alleen als `HBM_PATH` gezet is. |
+| `npm test` | Vitest. Tests on real files only run when `HBM_PATH` is set. |
 | `npm run typecheck` | TypeScript strict |
-| `npm run build` | Productie-build (zonder gamedata) |
-| `npm run inspect -- tree [map]` | Statistiek per extensie van (een deel van) de installatie |
-| `npm run inspect -- hex <bestand> [offset] [lengte]` | Hexdump van een bestand in de installatie |
+| `npm run build` | Production build (without game data) |
+| `npm run inspect -- tree [dir]` | Per-extension stats for (part of) the install |
+| `npm run inspect -- hex <file> [offset] [length]` | Hexdump of a file in the install |
 
-## Hoe dit gebouwd is
+## How this is built
 
-**Met AI.** Dit project wordt gebouwd met [Claude Code](https://claude.com/claude-code), de programmeeragent van Anthropic. De maintainer zet de richting, de regels en de mijlpalen uit, Claude schrijft code en documentatie en test die tegen de echte gamebestanden. Commits waar Claude aan meewerkte hebben een `Co-Authored-By: Claude`-regel, zodat je in de geschiedenis kunt zien wat door AI geschreven is.
+**With AI.** This project is built with [Claude Code](https://claude.com/claude-code), Anthropic's coding agent. The maintainer sets the direction, the rules and the milestones; Claude writes code and documentation and tests them against the real game files. Commits Claude worked on carry a `Co-Authored-By: Claude` line, so the history shows what was written by AI.
 
-**Clean room, in kleine stappen.** Er zit geen gedecompileerde of gelekte code van het origineel in. Formaten worden zo uitgezocht:
+**Clean room, in small steps.** There is no decompiled or leaked code from the original. Formats are worked out like this:
 
-1. Lees wat de open-source community al uitzocht (zie [CREDITS.md](CREDITS.md), vooral [BMEdit](https://github.com/ReGlacier/BMEdit)).
-2. Bekijk de echte bestanden met hexdumps (`npm run inspect`).
-3. Schrijf de hypothese op in [docs/FORMATS.md](docs/FORMATS.md).
-4. Schrijf een parser en test die tegen de lokale installatie.
-5. Wat niet werkt, komt in [docs/DEAD_ENDS.md](docs/DEAD_ENDS.md), met de reden.
+1. Read what the open-source community already figured out (see [CREDITS.md](CREDITS.md), especially [BMEdit](https://github.com/ReGlacier/BMEdit)).
+2. Look at the real files with hexdumps (`npm run inspect`).
+3. Write the hypothesis down in [docs/FORMATS.md](docs/FORMATS.md).
+4. Write a parser and test it against the local installation.
+5. Whatever doesn't work goes into [docs/DEAD_ENDS.md](docs/DEAD_ENDS.md), with the reason.
 
-**Architectuur.**
+**Architecture.**
 
 ```
-installatiemap (van de speler)
+install folder (the player's)
    │
-   ├── DevSource     fetch("/gamedata/…") → Vite-plugin → HBM_PATH   (alleen dev)
-   └── PickerSource  showDirectoryPicker / <input webkitdirectory>  (iedereen)
+   ├── DevSource     fetch("/gamedata/…") → Vite plugin → HBM_PATH   (dev only)
+   └── PickerSource  showDirectoryPicker / <input webkitdirectory>  (everyone)
    │
    ▼  GameFileSource: list(dir), read(path) → ArrayBuffer
-src/formats/*   parsers, alleen ArrayBuffer/DataView, draaien in browser én Node
+src/formats/*   parsers, ArrayBuffer/DataView only, run in the browser and in Node
    │
    ▼
-Three.js-viewer
+Three.js viewer
 ```
 
-- **Stack:** Vite, TypeScript (strict), Three.js, `fflate` voor de level-ZIP's, Vitest.
-- **Parsers** gebruiken geen Node-API's, zodat dezelfde code in de browser, in de tests en in de CLI (`tools/inspect.ts`) draait.
-- **Geen assets in git.** `.gitignore` blokkeert alle game-extensies, en voor elke commit wordt gecontroleerd dat er niets uit het spel gestaged is.
+- **Stack:** Vite, TypeScript (strict), Three.js, `fflate` for the level ZIPs, Vitest.
+- **Parsers** use no Node APIs, so the same code runs in the browser, in the tests and in the CLI (`tools/inspect.ts`).
+- **No assets in git.** `.gitignore` blocks every game extension, and before each commit we check that nothing from the game is staged.
 
-## Licentie en credits
+## License and credits
 
-Zie [CREDITS.md](CREDITS.md) voor de open-source projecten waar dit op leunt.
+See [CREDITS.md](CREDITS.md) for the open-source projects this builds on.

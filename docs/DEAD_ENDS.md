@@ -1,5 +1,5 @@
 # Dead ends
 
-Wat niet werkte, en waarom. Zodat niemand het twee keer probeert.
+What didn't work, and why. So nobody tries it twice.
 
-_(nog leeg)_
+_(empty so far)_
