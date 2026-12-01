@@ -18,8 +18,32 @@
           Choose your Hitman: Blood Money folder: <input id="dirinput" type="file" webkitdirectory multiple />
         </label>
       </section>
+      <section id="levels" hidden>
+        <h2>Choose a level</h2>
+        <div id="levellist"></div>
+      </section>
       <pre id="summary"></pre>
     </main>
+
+    <div id="view" hidden>
+      <div id="canvas"></div>
+      <div id="hud">
+        <div><button id="back">← Levels</button> <strong id="levelname"></strong></div>
+        <div id="stats"></div>
+        <div id="fps"></div>
+        <div class="row">
+          <label><input type="checkbox" id="randomcolors" checked /> random colours</label>
+          <label><input type="checkbox" id="lod0" checked /> highest LOD only</label>
+          <label><input type="checkbox" id="wire" /> wireframe</label>
+        </div>
+        <div class="hint">Click to fly · WASD move · Space/E up · Ctrl/Q down · Shift fast · wheel speed · Esc release</div>
+        <details>
+          <summary>ZIP entries</summary>
+          <pre id="entries"></pre>
+        </details>
+      </div>
+      <div id="loading" hidden></div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

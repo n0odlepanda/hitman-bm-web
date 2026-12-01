@@ -81,20 +81,43 @@ Parsed in BMEdit by `PRM/PRMReader.cpp`, `PRMChunk.cpp`, headers in `Include/Gam
 ✔ Chunks are stored in order, back to back, starting at offset 0, and end exactly at the table. All chunk sizes except chunk 0 are multiples of 16 (alignment padding).
 ✔ `kind` histogram on M00: 1 → 20319, 2 → 1091, 3 → 475, 4 → 166, 5 → 101, 6 → 69, … up to 18. **Not** a chunk type: index, vertex and description chunks all have kind 1. Possibly a reference/usage count. ?
 
-**Chunk types**: there is no explicit type tag. BMEdit classifies them heuristically (`PRMChunk::recognizeChunkKindAndSaveData`):
-- *Description* (~): ≥ 64 bytes; u16 `kind` at +0x2 ∈ {0,1,4,6,7,8,10,11,12}, byte at +0x1 (`primPackType`) = 0; contains chunk indices (`ptrParts` u16 at +0x14, `ptrObjects` u16 at +0x1C) and a bounding box at +0x20 (2 × 3 floats). Also `textureId` (+0x4) and `materialIdx` (+0x16).
-- *Index buffer* (~): u16 unknown, u16 index count, then u16 indices.
-- *Vertex buffer* (~): size is a multiple of the vertex stride. Known strides: `0x10`, `0x24`, `0x28`, `0x34`. For stride `0x28` the last 4 bytes of each vertex are padding `CD CD CD CD` (MSVC debug fill).
+**Chunk types**: there is no explicit type tag. BMEdit classifies chunks heuristically (`PRMChunk::recognizeChunkKindAndSaveData`). In this project we instead **follow references** from the primitive ids that GMS entities point to. That works for every primitive on M00 (`src/formats/prm.ts`).
 
-**Worked example**, M00 object `ship02` (GMS primitive id 2723) ~:
-- chunk 2723 (64 B): description. Floats at +0x20..+0x37 look like a bounding box. Contains `0x0AA2` (2722).
-- chunk 2724 (32 B): `01 00 | 0C 00 | 00 00 01 00 02 00 …` → 12 u16 indices (4 triangles), all < 6.
-- chunk 2725 (240 B): 6 × 0x28-byte vertices, `CDCDCDCD` at +0x24 of the first ✔. First 12 bytes are plausible float positions.
-- chunk 2726 (16 B): `6, 2725, 3, 2724` → looks like a mesh record: vertex count 6 → vertex chunk 2725, and (3?) → index chunk 2724.
+**Object graph** ✔ (all 1726 GMS-referenced primitives of M00 decode; 3940 parts, ~265k triangles):
 
-So an object is a small graph of chunks linked by chunk index. Exact meaning of each field is step 2.
+```
+description (64 B, starts 00 01 07 00)            <- GMS entity +0x0C points here
+  +0x14 u32 mesh count, +0x18 u32 -> list chunk (u32 chunk ids)
+  +0x20 6 × f32 bounding box (min xyz, max xyz)
+    mesh (≥ 0x30 B; 0x40 or 0x80)
+      +0x00 u32 tag, e.g. 0x00080189 / 0x00080181 / 0x0008018B (meaning ?)
+      +0x0E u8  ~ LOD mask (0xFF, 0x3F seen)
+      +0x12 u16 ~ material index
+      +0x1C u32 ~ vertex format flags (0x00440080 for stride 16, 0x00800000 for 36, 0x00000800 / 0x00460000 for 40)
+      +0x28 u32 -> list chunk of parts, +0x2C u32 part count
+        part (16 B): u32 vertex count, u32 vertex chunk, u32 ?, u32 index chunk
+```
 
-**Open questions:** vertex layout per stride (position/normal/UV/…), what `kind` in the descriptor means, how LODs/variations (`nextVariation`, `totalVariations`) work, how a description points to its meshes, skinned meshes (`boneDeclOffset`).
+The third part field takes values 0, 3, 6, 9, 12, 15 or a large number. ? 216 mesh records on M00 have part count 0; they are skipped for now. ?
+
+The description header does **not** match BMEdit's `PRMDescriptionChunkBaseHeader` field for field (e.g. byte +1 is 1, where BMEdit expects `primPackType == 0`). We only rely on the fields above.
+
+**Index chunk** ✔: u16 (1), u16 index count, then u16 indices. **Triangle list.** Index chunks are shared: chunk 303 on M00 is a quad (`0 1 2 1 3 2`) used by many sprite-like objects.
+
+**Vertex chunk** ✔: `count × stride`, padded to 16 bytes. The stride is not stored in the part. We derive it from the chunk size (the only candidate where `ceil16(count × stride) == size`; for tiny ambiguous buffers the `CDCDCDCD` padding marks stride 0x28). Seen on M00: 0x28 (3779 parts), 0x24 (100), 0x10 (61).
+
+| Stride | Layout (✔ = position verified, rest ~) |
+|---|---|
+| 0x10 | f32×3 position ✔, u32 colour (`FF FF FF aa`) |
+| 0x24 | f32×3 position ✔, f32×3 normal, u32 colour, f32×2 UV |
+| 0x28 | f32×3 position ✔, u8×4 packed normal, u32 colour, f32×2 UV, u8×4 packed tangent, u8×4 packed binormal, `CD CD CD CD` |
+| 0x34 | known from BMEdit, not seen in parts on M00 |
+
+**Coordinates are local, not world** ✔. Every primitive is stored around its own pivot. 1211 of 1706 primitives have their centre within 300 units of the origin, including large ones such as `Island_01`. Shared primitives (e.g. `Fc00B_CouchChairA_01`, used by 5 entities) prove that placement must come from elsewhere: per-entity **transforms in PRP** (§6). Glacier is Z-up (the viewer rotates −90° about X).
+
+**Worked example**, `ship02` (GMS primitive id 2723) ✔: description 2723 → list 2722 → mesh 2721 (tag `0x00080489`, material 646) → list 2720 → part 2719 = {4 vertices in chunk 2718 (stride 0x28), index chunk 303 (shared quad)}. *(An earlier version of this doc attributed chunks 2724–2726 to ship02; they belong to primitive 2730, `Cloud_14`.)*
+
+**Open questions:** meaning of the mesh tag and the third part field, the LOD/variation scheme, the meshes with 0 parts, skinned meshes, the remaining vertex attributes.
 
 ## 4. GMS: scene graph ✔ (container + entity table)
 

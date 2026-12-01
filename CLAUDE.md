@@ -34,8 +34,8 @@ Everything in the repo is in **English**: code, comments, commit messages, docs,
 Phase 1. Stop and report after each step.
 - [x] Setup
 - [x] Step 0: recon (install structure, read BMEdit, `docs/FORMATS.md`)
-- [ ] Step 1: read level ZIPs (CLI + viewer)
-- [ ] Step 2: geometry (PRM) → local glTF export
+- [x] Step 1: read level ZIPs (CLI + viewer)
+- [~] Step 2: geometry (PRM) → local glTF export. Parser + GLB export + viewer done; level not recognisable yet because primitives are in local space (see docs/DEAD_ENDS.md). Needs PRP transforms.
 - [ ] Step 3: textures (TEX, DXT, mipmaps)
 - [ ] Step 4: scene (GMS/PRP, transforms)
 - [ ] Step 5: browser viewer with level select and free fly. Milestone: tutorial textured in the browser.

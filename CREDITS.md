@@ -4,7 +4,7 @@ This project contains no code or assets from IO Interactive. It builds on the wo
 
 | Project | License | Used for |
 |---|---|---|
-| [ReGlacier/BMEdit](https://github.com/ReGlacier/BMEdit) | MIT | Primary reference for level formats (nothing adopted yet) |
+| [ReGlacier/BMEdit](https://github.com/ReGlacier/BMEdit) | MIT | PRM container (header + chunk table) and GMS header/entity table layout, adopted in `src/formats/prm.ts` and `src/formats/gms.ts` (attributed in the code) |
 | [ReGlacier/HBM_GMSTool](https://github.com/ReGlacier/HBM_GMSTool) | see repo | Reference for the GMS format (nothing adopted yet) |
 | [ReGlacier/HBM_PRPTool](https://github.com/ReGlacier/HBM_PRPTool) | see repo | Reference for the PRP format (nothing adopted yet) |
 | [ReGlacier/ReHitman](https://github.com/ReGlacier/ReHitman) | see repo | Background on the Glacier 1 engine |

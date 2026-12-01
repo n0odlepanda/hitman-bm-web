@@ -4,9 +4,18 @@
  *
  *   npm run inspect -- tree [subdir]        extension stats for (a part of) the install
  *   npm run inspect -- hex <file> [off] [n]  hexdump of a file in the install
+ *   npm run inspect -- zip <scene.ZIP>       list the entries of a scene ZIP
+ *   npm run inspect -- prm <scene.ZIP> [id]  PRM stats, or decode one primitive
+ *   npm run inspect -- glb <scene.ZIP>       export level geometry to exports/<scene>.glb (gitignored)
+ *
+ * <scene.ZIP> is relative to the install, e.g. Scenes/M00/M00_main.ZIP
  */
 import fs from "node:fs";
 import path from "node:path";
+import { listZip } from "../src/formats/zip.ts";
+import { loadLevelGeometry, referencedPrimitives } from "../src/formats/level.ts";
+import { flattenPrimitive } from "../src/formats/mesh.ts";
+import { writeGlb } from "../src/formats/glb.ts";
 
 function hbmRoot(): string {
   let p = process.env.HBM_PATH;
@@ -56,6 +65,55 @@ function hex(file: string, off = 0, n = 256) {
   }
 }
 
+const readInstall = (rel: string) => new Uint8Array(fs.readFileSync(path.join(hbmRoot(), rel)));
+
+function zip(rel: string) {
+  const entries = listZip(readInstall(rel));
+  for (const e of entries) console.log(`${e.name.padEnd(52)} ${fmt(e.size).padStart(10)}  ${e.compression === 8 ? "deflate" : "stored"}`);
+  console.log(`${entries.length} entries`);
+}
+
+function prm(rel: string, id?: string) {
+  const t0 = performance.now();
+  const level = loadLevelGeometry(readInstall(rel));
+  console.log(`loaded in ${(performance.now() - t0).toFixed(0)} ms`);
+  if (id) {
+    const p = level.prm.primitive(Number(id));
+    const users = level.entities.filter((e) => e.primitive === p.chunk).map((e) => e.name);
+    console.log(`primitive ${p.chunk} bbox ${p.bboxMin.map((x) => x.toFixed(1))} .. ${p.bboxMax.map((x) => x.toFixed(1))}  used by: ${users.slice(0, 5).join(", ")}${users.length > 5 ? " …" : ""}`);
+    for (const m of p.meshes) {
+      console.log(`  mesh ${m.chunk} tag=0x${m.tag.toString(16)} lodMask=0x${m.lodMask.toString(16)} material=${m.material}`);
+      for (const part of m.parts) console.log(`    part: ${part.vertexCount} verts (stride ${part.stride}) in #${part.vertexChunk}, ${part.indices.length / 3} tris in #${part.indexChunk}`);
+    }
+    return;
+  }
+  const all = level.prm.primitiveIds();
+  const used = referencedPrimitives(level);
+  let tris = 0, parts = 0, empty = 0;
+  const strides = new Map<number, number>();
+  for (const id of all) {
+    const p = level.prm.primitive(id);
+    const ps = p.meshes.flatMap((m) => m.parts);
+    if (!ps.length) empty++;
+    for (const part of ps) { parts++; tris += part.indices.length / 3; strides.set(part.stride, (strides.get(part.stride) ?? 0) + 1); }
+  }
+  console.log(`chunks=${level.prm.count} primitives=${all.length} (referenced by GMS: ${used.length}) parts=${parts} tris=${tris} empty primitives=${empty}`);
+  console.log(`strides: ${[...strides].map(([s, n]) => `${s}:${n}`).join(" ")}  entities=${level.entities.length}`);
+}
+
+function glb(rel: string) {
+  const level = loadLevelGeometry(readInstall(rel));
+  const meshes = referencedPrimitives(level).map((id) => {
+    const f = flattenPrimitive(level.prm.primitive(id), { highestLodOnly: true });
+    const h = (id * 2654435761) >>> 0;
+    return { name: `prim_${id}`, ...f, color: [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255] as [number, number, number] };
+  }).filter((m) => m.indices.length);
+  const out = path.resolve("exports", path.basename(rel).replace(/\.zip$/i, ".glb"));
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, writeGlb(meshes));
+  console.log(`wrote ${out} (${meshes.length} meshes)`);
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 switch (cmd) {
   case "tree":
@@ -64,6 +122,15 @@ switch (cmd) {
   case "hex":
     hex(args[0]!, Number(args[1] ?? 0), Number(args[2] ?? 256));
     break;
+  case "zip":
+    zip(args[0]!);
+    break;
+  case "prm":
+    prm(args[0]!, args[1]);
+    break;
+  case "glb":
+    glb(args[0]!);
+    break;
   default:
-    console.log("usage: inspect tree [subdir] | hex <file> [offset] [length]");
+    console.log("usage: inspect tree [subdir] | hex <file> [offset] [length] | zip <zip> | prm <zip> [id] | glb <zip>");
 }
