@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>hitman-bm-web</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <h1>hitman-bm-web</h1>
+      <p class="sub">Onofficieel fanproject. Laadt je eigen Hitman: Blood Money-installatie, lokaal in je browser.</p>
+      <section id="status">Bron zoeken…</section>
+      <section id="actions" hidden>
+        <button id="pick" hidden>Kies je Hitman: Blood Money-map</button>
+        <button id="restore" hidden></button>
+        <label id="fallback" hidden>
+          Kies je Hitman: Blood Money-map: <input id="dirinput" type="file" webkitdirectory multiple />
+        </label>
+      </section>
+      <pre id="summary"></pre>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
