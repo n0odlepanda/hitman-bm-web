@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [gamedata(env.HBM_PATH ?? process.env.HBM_PATH)],
     server: { host: "localhost" },
-    test: { include: ["tests/**/*.test.ts"] },
+    // Tests on the real install read HBM_PATH; pass it through from .env.local (skipped if absent, e.g. in CI).
+    test: { include: ["tests/**/*.test.ts"], env: env.HBM_PATH ? { HBM_PATH: env.HBM_PATH } : {} },
   };
 });

@@ -33,7 +33,7 @@ Everything in the repo is in **English**: code, comments, commit messages, docs,
 ## Current phase
 Phase 1. Stop and report after each step.
 - [x] Setup
-- [ ] Step 0: recon (install structure, read BMEdit, `docs/FORMATS.md`)
+- [x] Step 0: recon (install structure, read BMEdit, `docs/FORMATS.md`)
 - [ ] Step 1: read level ZIPs (CLI + viewer)
 - [ ] Step 2: geometry (PRM) → local glTF export
 - [ ] Step 3: textures (TEX, DXT, mipmaps)
