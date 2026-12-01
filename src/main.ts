@@ -5,6 +5,7 @@ import { loadLevelGeometry, referencedPrimitives, type LevelGeometry } from "./f
 import type { MatrixConvention } from "./formats/scene.ts";
 import { typeName } from "./formats/types.ts";
 import { buildLevel, buildPrimitive } from "./viewer/buildLevel.ts";
+import { TextureCache } from "./viewer/textures.ts";
 import { Viewer } from "./viewer/Viewer.ts";
 import type * as THREE from "three";
 
@@ -68,14 +69,15 @@ function showLevelList(src: GameFileSource, levels: LevelRef[]) {
 
 // ------------------------------------------------------------------ 3D view
 let viewer: Viewer | undefined;
-let current: { ref: LevelRef; level: LevelGeometry } | undefined;
+let current: { ref: LevelRef; level: LevelGeometry; textures: TextureCache } | undefined;
 
 /** null = whole level, number = one primitive isolated (object browser). */
 let isolated: number | null = null;
 
 function rebuild() {
   if (!viewer || !current) return;
-  const colors = $<HTMLInputElement>("randomcolors").checked ? "random" : "grey";
+  const colors = $<HTMLInputElement>("randomcolors").checked ? "random" : "textured";
+  const textures = current.textures;
   const highestLodOnly = $<HTMLInputElement>("lod0").checked;
   // Dev: ?mx=swapCols|swapRows|swapColsT|swapRowsT to compare matrix conventions.
   const mx = new URLSearchParams(location.search).get("mx") as MatrixConvention | null;
@@ -86,20 +88,31 @@ function rebuild() {
           highestLodOnly,
           levelOnly: $<HTMLInputElement>("levelonly").checked,
           staticOnly: $<HTMLInputElement>("staticonly").checked,
+          textures,
           ...(mx ? { convention: mx } : {}),
         })
-      : buildPrimitive(current.level, isolated, { colors, highestLodOnly });
+      : buildPrimitive(current.level, isolated, { colors, highestLodOnly, textures });
   built.object.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined;
     if (m) m.wireframe = $<HTMLInputElement>("wire").checked;
   });
   viewer.setLevel(built.object, built.focus);
-  if (isolated === null && new URLSearchParams(location.search).has("overview")) viewer.overview();
+  const q = new URLSearchParams(location.search);
+  if (isolated === null && q.has("overview")) viewer.overview();
+  // Dev: ?look=x,y,z,tx,ty,tz places the camera at (x,y,z) looking at (tx,ty,tz).
+  const look = q.get("look")?.split(",").map(Number);
+  if (isolated === null && look && look.length === 6 && look.every(Number.isFinite)) viewer.lookFrom(look);
+  // Dev: ?eye or ?eye=x,z,yawDeg puts the camera at eye level.
+  if (isolated === null && q.has("eye")) {
+    const [x, z, yaw] = (q.get("eye") ?? "").split(",").map(Number);
+    viewer.eyeLevel(Number.isFinite(x) ? x : undefined, Number.isFinite(z) ? z : undefined, Number.isFinite(yaw) ? yaw : 0);
+  }
   const s = built.bounds.getSize(built.bounds.min.clone());
   const tris = Math.round(built.triangles).toLocaleString("en");
   $("stats").textContent =
     isolated === null
-      ? `${current.level.entities.length} entities · ${built.placed} placed · ${built.primitives} primitives · ${tris} triangles`
+      ? `${current.level.entities.length} entities · ${built.placed} placed · ${built.primitives} primitives · ${built.materials} materials · ${tris} triangles` +
+        (colors === "textured" ? ` · textures: ${textures.stats.compressed} DXT on GPU, ${textures.stats.decoded} decoded${textures.usesCompressed ? "" : " (no S3TC: CPU fallback)"}` : "")
       : `primitive ${isolated} · ${tris} triangles · size ${s.x.toFixed(0)} × ${s.y.toFixed(0)} × ${s.z.toFixed(0)}`;
   $("primInfo").textContent = isolated === null ? "" : describePrimitive(current.level, isolated);
   $("showLevel").hidden = isolated === null;
@@ -159,7 +172,9 @@ async function openLevel(src: GameFileSource, ref: LevelRef) {
     const zip = await src.read(ref.path);
     const t1 = performance.now();
     const level = loadLevelGeometry(zip);
-    current = { ref, level };
+    current?.textures.dispose();
+    // ?cpudxt forces the JS DXT decoder (fallback path) for testing.
+    current = { ref, level, textures: new TextureCache(level.tex, viewer.renderer, new URLSearchParams(location.search).has("cpudxt")) };
     isolated = null;
     fillObjectBrowser(level);
     $("entries").textContent = level.entries.map((e) => `${e.name.padEnd(46)} ${fmtBytes(e.size).padStart(9)}`).join("\n");
@@ -174,6 +189,7 @@ async function openLevel(src: GameFileSource, ref: LevelRef) {
 
 for (const id of ["randomcolors", "lod0", "wire", "levelonly", "staticonly"]) $(id).addEventListener("change", rebuild);
 $("overview").onclick = () => viewer?.overview();
+$("eye").onclick = () => viewer?.eyeLevel();
 $("showLevel").onclick = () => {
   isolated = null;
   $<HTMLSelectElement>("objlist").value = "";

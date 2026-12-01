@@ -7,6 +7,8 @@
  *   npm run inspect -- zip <scene.ZIP>       list the entries of a scene ZIP
  *   npm run inspect -- prm <scene.ZIP> [id]  PRM stats, or decode one primitive
  *   npm run inspect -- glb <scene.ZIP>       export level geometry to exports/<scene>.glb (gitignored)
+ *   npm run inspect -- tex <scene.ZIP> <id>  decode one texture to exports/tex/<scene>_<id>.png (gitignored)
+ *   npm run inspect -- mat <scene.ZIP> <idx> print one material (render state + texture slots)
  *
  * <scene.ZIP> is relative to the install, e.g. Scenes/M00/M00_main.ZIP
  */
@@ -18,6 +20,10 @@ import { flattenPrimitive } from "../src/formats/mesh.ts";
 import { writeGlb } from "../src/formats/glb.ts";
 import { placements } from "../src/formats/scene.ts";
 import { STATIC_GEOMETRY_TYPES } from "../src/formats/types.ts";
+import { extractZip, findAsset } from "../src/formats/zip.ts";
+import { TexFile, decodeMip } from "../src/formats/tex.ts";
+import { MatFile } from "../src/formats/mat.ts";
+import zlib from "node:zlib";
 
 function hbmRoot(): string {
   let p = process.env.HBM_PATH;
@@ -128,6 +134,60 @@ function glb(rel: string) {
   console.log(`wrote ${out} (${meshes.length} placed meshes)`);
 }
 
+function asset(rel: string, ext: string): Uint8Array {
+  const zip = readInstall(rel);
+  const e = findAsset(listZip(zip), ext);
+  if (!e) throw new Error(`no .${ext} in ${rel}`);
+  return extractZip(zip, (n) => n === e.name).get(e.name)!;
+}
+
+/** Minimal RGBA8 PNG encoder (tools only; uses node:zlib). */
+function png(width: number, height: number, rgba: Uint8Array): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 255]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, body: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(body.length);
+    const tb = Buffer.concat([Buffer.from(type, "ascii"), body]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(tb));
+    return Buffer.concat([len, tb, c]);
+  };
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) Buffer.from(rgba.buffer, rgba.byteOffset + y * width * 4, width * 4).copy(raw, y * (width * 4 + 1) + 1);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 6, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+function tex(rel: string, id: string, mipArg?: string) {
+  const t = new TexFile(asset(rel, "TEX"));
+  const e = t.get(Number(id));
+  if (!e) throw new Error(`no texture ${id}`);
+  const mip = e.mips[Number(mipArg ?? 0)]!;
+  const rgba = decodeMip(e, mip);
+  console.log(`#${e.id} ${e.name} ${e.format} ${e.width}x${e.height}, ${e.mips.length} mips${e.palette ? `, palette ${e.palette.length / 4}` : ""}`);
+  if (!rgba) return console.log("(format not decoded)");
+  const out = path.resolve("exports", "tex", `${path.basename(rel).replace(/[.]zip$/i, "")}_${id}.png`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, png(mip.width, mip.height, rgba));
+  console.log(`wrote ${out}`);
+}
+
+function mat(rel: string, idx: string) {
+  console.log(JSON.stringify(new MatFile(asset(rel, "MAT")).get(Number(idx)), null, 2));
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 switch (cmd) {
   case "tree":
@@ -145,6 +205,12 @@ switch (cmd) {
   case "glb":
     glb(args[0]!);
     break;
+  case "tex":
+    tex(args[0]!, args[1]!, args[2]);
+    break;
+  case "mat":
+    mat(args[0]!, args[1]!);
+    break;
   default:
-    console.log("usage: inspect tree [subdir] | hex <file> [offset] [length] | zip <zip> | prm <zip> [id] | glb <zip>");
+    console.log("usage: inspect tree [subdir] | hex <file> [offset] [length] | zip <zip> | prm <zip> [id] | glb <zip> | tex <zip> <id> [mip] | mat <zip> <idx>");
 }

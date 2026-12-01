@@ -60,6 +60,33 @@ export class Viewer {
     this.controls.lookAt(c);
   }
 
+  /**
+   * Camera at eye height (170 units ≈ cm) above the first surface below (x, z),
+   * looking horizontally along `yawDeg` (0 = -Z). Defaults to the centre of the dense part.
+   */
+  eyeLevel(x?: number, z?: number, yawDeg = 0) {
+    if (!this.level) return;
+    const c = this.focus.getCenter(new THREE.Vector3());
+    const px = x ?? c.x;
+    const pz = z ?? c.z;
+    const ray = new THREE.Raycaster(new THREE.Vector3(px, this.focus.max.y + 20000, pz), new THREE.Vector3(0, -1, 0));
+    const hit = ray.intersectObject(this.level, true).find((h) => {
+      const m = (h.object as THREE.Mesh).material as THREE.Material;
+      return !m.transparent; // skip fog/water planes and other blended layers
+    });
+    const floor = hit ? hit.point.y : c.y;
+    this.camera.position.set(px, floor + 170, pz);
+    const yaw = (yawDeg * Math.PI) / 180;
+    this.controls.lookAt(new THREE.Vector3(px - Math.sin(yaw) * 1000, floor + 170, pz - Math.cos(yaw) * 1000));
+    this.controls.speed = 400;
+  }
+
+  lookFrom([x, y, z, tx, ty, tz]: number[]) {
+    this.camera.position.set(x!, y!, z!);
+    this.controls.lookAt(new THREE.Vector3(tx, ty, tz));
+    this.controls.speed = 400;
+  }
+
   setLevel(obj: THREE.Object3D, focus: THREE.Box3) {
     this.focus = focus.clone();
     if (this.level) {

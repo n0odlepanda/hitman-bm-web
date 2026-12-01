@@ -102,15 +102,15 @@ The third part field takes values 0, 3, 6, 9, 12, 15 or a large number. ? 216 me
 
 The description header does **not** match BMEdit's `PRMDescriptionChunkBaseHeader` field for field (e.g. byte +1 is 1, where BMEdit expects `primPackType == 0`). We only rely on the fields above.
 
-**Index chunk** ✔: u16 (1), u16 index count, then u16 indices. **Triangle list.** Index chunks are shared: chunk 303 on M00 is a quad (`0 1 2 1 3 2`) used by many sprite-like objects.
+**Index chunk** ✔: u16 (1), u16 index count, then u16 indices. **Triangle list, clockwise** ✔ (D3D). For stride-0x24 vertices, which store float normals, the counter-clockwise face normal opposes the stored normal in 1820 of 1840 triangles. Index chunks are shared: chunk 303 on M00 is a quad (`0 1 2 1 3 2`) used by many sprite-like objects.
 
 **Vertex chunk** ✔: `count × stride`, padded to 16 bytes. The stride is not stored in the part. We derive it from the chunk size (the only candidate where `ceil16(count × stride) == size`; for tiny ambiguous buffers the `CDCDCDCD` padding marks stride 0x28). Seen on M00: 0x28 (3779 parts), 0x24 (100), 0x10 (61).
 
 | Stride | Layout (✔ = position verified, rest ~) |
 |---|---|
 | 0x10 | f32×3 position ✔, u32 colour (`FF FF FF aa`) |
-| 0x24 | f32×3 position ✔, f32×3 normal, u32 colour, f32×2 UV |
-| 0x28 | f32×3 position ✔, u8×4 packed normal, u32 colour, f32×2 UV, u8×4 packed tangent, u8×4 packed binormal, `CD CD CD CD` |
+| 0x24 | f32×3 position ✔, f32×3 normal ✔, u32 colour, f32×2 **UV at +0x1C** ✔ |
+| 0x28 | f32×3 position ✔, u8×4 packed normal, u32 colour, f32×2 **UV at +0x14** ✔, u8×4 packed tangent, u8×4 packed binormal, `CD CD CD CD` |
 | 0x34 | known from BMEdit, not seen in parts on M00 |
 
 **Coordinates are local, not world** ✔. Every primitive is stored around its own pivot. 1211 of 1706 primitives have their centre within 300 units of the origin, including large ones such as `Island_01`. Shared primitives (e.g. `Fc00B_CouchChairA_01`, used by 5 entities) prove that placement must come from elsewhere: per-entity **transforms in PRP** (§6). Geometry is **Y-up** ✔ (the chair's centre is at y = 52, and placed objects keep local Y on world +Y).
@@ -215,6 +215,8 @@ So **the parent/child hierarchy comes from PRP**: depth up to 10 on M00. Top-lev
 - **The 3×3 is stored with X and Z swapped.** All stored matrices have det −1 (7859/7865; 6 degenerate). "No rotation" is stored as `[0,0,1, 0,1,0, 1,0,0]`, which appears 1596 times among mesh entities, while true identity never appears. Reading the 9 floats as columns c0, c1, c2 (BMEdit's ZMatrix33F mapping: `$0=M00, $1=M10, $2=M20`, …), the proper rotation is **[c2 c1 c0]** (`swapCols` in `src/formats/scene.ts`).
 - **How the convention was chosen:** count world-space vertex positions shared between different placed objects (modular walls and floors meet exactly). swapCols 27 696, swapColsT 26 846, swapRowsT 19 930, swapRows 19 821. All four give det +1 and the same upright set, so they only differ in the ~550 rotated objects.
 - **The world is Y-up**, like the PRM geometry. With swapCols, 3423 placed static objects map local Y exactly onto world +Y.
+- **The world is left-handed (D3D)** ✔. Rendered as-is in right-handed three.js, sign texts read mirrored (`ATRIUM` backwards on `Sign_Atrium`). The viewer applies one Z mirror to every world matrix (`LEFT_TO_RIGHT_HANDED` in `src/formats/scene.ts`). That also turns the clockwise triangles into counter-clockwise front faces, so indices are used as stored.
+- **`<Mxx>_MAP.zip` is not a safe group to filter.** In M00 it holds the in-game map (materials `Screens/InGameMap/…`), in M02 it holds the level itself (4280 ZSTDOBJ). The map is filtered by material path instead (§8).
 
 ### Type ids → classes
 
@@ -232,40 +234,82 @@ From BMEdit `Assets/TypesRegistry.json`. Entities with a primitive on M00:
 | `0x2003E9`, `0x2003E8` | ZHM3Actor, ZHitman3 | 40 | no (characters, later phase) |
 | others | movement guides, map icons, boids, cloth, accessories | | no |
 
-## 7. TEX: textures ✔ (container + entry header)
+## 7. TEX: textures ✔
 
-Not in BMEdit. Layout from ReHitmanTools (GPLv2, reference only), confirmed on M00.
+Parsed by `src/formats/tex.ts`. The entry-header field order was first read in ReHitmanTools (GPLv2, reference only); everything below is verified on M00 (all 1111 entries) and the other 13 `_main` levels.
 
-**Header** ✔ (16 bytes): u32 offset of table 1, u32 offset of table 2, u32 (0), u32 (4).
-- M00: table 1 at `0x5C611E0`, table 2 at `0x5C631E0`; file ends at `0x5C651E0`.
-- ✔ Both tables are **2048 × u32**. Table 1: offsets of texture entries (1111 non-zero on M00). Table 2: 14 non-zero values. ?
+**Header** (16 bytes): u32 offset of table 1, u32 offset of table 2, u32 (0), u32 (4).
+- **Table 1** = 2048 × u32 entry offsets. **The slot is the texture id**: the entry's own index field equals its slot in all 1111 entries, and MAT `TXID` values point straight into it.
+- **Table 2** = 2048 × u32, 14 non-zero on M00. ?
 
-**Entry header** ✔:
+**Entry**:
 
 | Off | Type | Meaning |
 |---|---|---|
-| 0x00 | u32 | entry size |
-| 0x04 | char[4] | format, stored reversed: `1TXD` = DXT1 |
+| 0x00 | u32 | entry size (bytes after this field) |
+| 0x04 | char[4] | format, stored reversed (`1TXD` = DXT1). Values: `DXT1`, `DXT3`, `RGBA`, `U8V8`, `I8` (padded with spaces), `PALN`, (`PALO`) |
 | 0x08 | char[4] | format again |
-| 0x0C | u32 | index (= the slot in table 1, ~) |
+| 0x0C | u32 | texture id (= slot) |
 | 0x10 | u16 | height |
 | 0x12 | u16 | width |
 | 0x14 | u32 | mip level count |
-| 0x18 | u32 | unknown (0) |
-| 0x1C | f32 | unknown (1.0) |
-| 0x20 | u32 | unknown (0) |
-| 0x24 | cstring | name, e.g. `BasicSurface/Simple/ColorWhite_01` |
+| 0x18 | u32, f32, u32 | unknown (0, 1.0, 0) |
+| 0x24 | cstring | name, e.g. `BasicSurface/Wood/Wood_59` (can be empty) |
+| … | per mip | `u32 size` + `size` bytes, largest first ✔ (sizes add up exactly in every entry) |
+| … | PALN/PALO | `u32 count` + `count × 4` bytes palette (M00: 16 colours; unused slots are `CD CD CD CD`) |
 
-✔ Formats on M00: DXT1 493, DXT3 261, RGBA 179, U8V8 104, I8 45, PALN 29 (+ PALO possible). All dimensions ≤ 4096.
-✔ Examples: `#128 64×64 DXT1, 7 mips`, `#129 256×256 DXT1, 9 mips`.
+**Pixel formats** ✔:
 
-**Open questions:** mip data layout after the name (per mip: u32 size + data, ~), palettes for PALN/PALO, U8V8 (likely a normal/bump map), what table 2 is. How PRM `textureId` / MAT map to TEX index.
+| Format | Bytes/pixel | Notes |
+|---|---|---|
+| DXT1 | 0.5 | standard BC1. 1-bit alpha used by alpha-tested materials. Mips down to 1×1 stored as one 8-byte block. |
+| DXT3 | 1 | standard BC2 (explicit 4-bit alpha) |
+| RGBA | 4 | byte order **R, G, B, A** ✔. The D3D-style B, G, R, A reading made wood blue. |
+| I8 | 1 | 8-bit intensity. Shown as grey for now; possibly used as alpha/mask. ? |
+| PALN | 1 | 8-bit palette index; palette entries read as R, G, B, A ~ |
+| U8V8 | 2 | signed 2-channel (normal/bump map ~). **Not decoded yet.** On M00 one material uses it as its diffuse slot (a weapon). |
 
-## 8. Other files (not needed for rendering yet)
+UV origin: rows are stored top to bottom and UVs follow D3D (v = 0 at the top), so textures are uploaded **without flipY**.
+
+## 8. MAT: materials ✔
+
+Parsed by `src/formats/mat.ts`. Worked out from hexdumps.
+
+**Header** (16 bytes): u32 class table, u32 instance table, u32 0, u32 table 3 (?).
+- **Class table**: offsets of the shader classes. On M00: Sprites, StaticShadow, StaticShadowTextureShadow, Glow, Bad, Standard, SkinCloth, Glass, Mirror, WaterSurface. Each has a property tree whose PATH names the `.fx` file.
+- **Instance table**: 2048 × u32. **PRM mesh header +0x12 = index into this table** ✔. ship02's mesh → 646 `Backdrop/M00/Seaside_M00_01a_TransOnOpaque`. InsideBound → 858 `_Glacier/InsideBound`. All 14 `_main` levels resolve every material used by static geometry.
+- **Instance** (0x30-byte header): +0x04 class index, +0x1C pointer to the root record of its property tree (`INST`).
+
+**Property tree**: 16-byte records `{ char[4] tag (reversed), u32 a, u32 b, u32 kind }`:
+
+| kind | meaning |
+|---|---|
+| 3 | container: `b` child records starting at offset `a` |
+| 2 | inline integer `a` |
+| 1 | `b` bytes at offset `a` (strings include their NUL) |
+| 0 | float(s): `b == 1` → f32 bits inline in `a`; otherwise `b` floats at offset `a` |
+
+Instance layout: `INST { NAME "<library path>", BIND [ properties… ] }`. Properties seen (each has NAME and ENAB):
+- `RSTA` **RenderState**:
+  - `BENA` blend enable, `BMOD` blend mode (TRANS, TRANS_ON_OPAQUE, ADD, ADD_BEFORE_TRANS, TRANSADD_ON_OPAQUE, SHADOW), `OPAC` opacity
+  - `ATST` alpha test enable, `AREF` alpha reference 0..255
+  - `FENA` fog enable, `CULL` (DontCare, OneSided, TwoSided)
+  - `ZBIA` z bias (integer: 1–2 on signs, 7 on blood and bullet decals, 5 on glow strips), `ZOFF` z offset (float)
+- `TEXT`: texture slot. NAME = `mapDiffuse`, `mapNormal`, `mapSpecularMask`, `mapEnvironment`, `mapReflectionMask`, `mapIllumination`, …; `TXID` = TEX id (0 = none); `TILU`/`TILV` = TILED or other.
+- `COLO` (`v4DiffuseColor`, `v4SpecularColor`, …), `FLTV` (`v4BumpScale`, `fWobble…`), `BOOL` (`BumpEnabled`, `SpecularEnabled`, `ScrollEnabled`, …), `SCRL` (UV scroll speed `SPED`).
+
+**How the viewer uses it** (`src/viewer/materials.ts`), checked against the `.fx` shaders in the level ZIP:
+- **Alpha test:** `ATST`/`AREF` → three.js `alphaTest`. The shaders use `AlphaFunc=Greater`, `AlphaRef=<AlphaTestValue>`. Foliage uses AREF 127/165 and is TwoSided; fences use 56–242.
+- **Blending only where `BENA` is set:** TRANS* → alpha blend, ADD* → additive, SHADOW → multiply. Alpha-tested materials stay in the opaque pass even when BENA is set.
+- **Culling:** `CULL` TwoSided → double-sided; OneSided and DontCare → back-face culling (the shaders take `CullMode=<Culling>` from the material).
+- **ZBIA:** no `DepthBias` in the shaders, so the engine applies it itself. The viewer maps it to `polygonOffset` (units −4 × bias). TRANS_ON_OPAQUE overlays get one extra step. This removed the z-fighting on the M00 pier: overlay `Mesh02` (`M00_City_02a_Fader`, ZBIA 1) is coplanar with `Prop_Pier_01`.
+- **Helper materials are not drawn:** library paths `_Glacier/` (WorldColi, Collision, InsideBound), `Screens/` (in-game map), and any material whose diffuse texture is under `_TEST/` (bright green `_TEST/Worldcoli`).
+- **Render-state counts** for the 1228 materials used by M00 static geometry: opaque 836, TRANS 105, TRANS_ON_OPAQUE 67, alpha-tested ~104, ADD ~44, SHADOW 12.
+
+## 9. Other files (not needed for rendering yet)
 
 | Ext | Notes |
 |---|---|
-| `.MAT` | Starts with offsets, then 16-byte padded names like `Sprites`, `Array`, `Ambient` (~ material/shader parameter names). Needed in step 3/4. |
 | `.ANM` | Magic `MNA\0` ("ANM" reversed); contains strings like `anmcol:animation…`. |
 | `.SND` | References `pc_Eng.str` by name ✔. |
 | `.LOC` | Localisation tree (`AllLevels`, …); BMEdit/ReHitmanTools `BMLOC`. |
@@ -279,4 +323,13 @@ Not in BMEdit. Layout from ReHitmanTools (GPLv2, reference only), confirmed on M
 
 ## Rendering pipeline
 
-ZIP (fflate) → GMS entities (name, primitive id, type) + PRP tree (parent, matrix, position) → world matrices → PRM primitive (meshes: vertices + indices) → Three.js scene ✔. Next: MAT/TEX for textures.
+ZIP (fflate) → GMS entities (name, primitive id, type) + PRP tree (parent, matrix, position) → world matrices (+ left→right-handed mirror) → PRM primitive (meshes: positions, UVs, indices; mesh → MAT material) → MAT render state + TEX diffuse (DXT on the GPU via S3TC, CPU fallback) → three.js, one merged mesh per material ✔.
+
+## Other levels (generic check)
+
+All 14 `_main` levels load with the same parsers, in 0.4–1.0 s each (Node). Results:
+- **PRP** always visits exactly entities + 1 objects.
+- **Materials and textures:** every material used by static geometry resolves, no TEX id is missing, and every diffuse format except U8V8 decodes.
+- **Vertex strides** are 40/36, plus a few 16 (no UV) in M01, M08–M13.
+- **Placed static objects** (after the fixes): hideout 552, M00 3934, M01 4500, M02 4756, M03 6850, M04 6518, M05 4131, M06 10163, M08 7905, M09 6076, M10 6173, M11 6649, M12 7349, M13 1055.
+- **M01 checked visually:** textured, coherent.

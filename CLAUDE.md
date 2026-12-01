@@ -16,6 +16,7 @@ Everything in the repo is in **English**: code, comments, commit messages, docs,
 7. The install folder (`HBM_PATH`) is **read-only**, never write to it.
 8. **License hygiene:** BMEdit is MIT (logic may be ported with attribution). ReHitmanTools is **GPLv2**: read it for understanding only, do not port or translate its code. ReHitman contains engine-derived declarations (addresses from the exe) and has no clear license: don't use it.
 9. Renders/screenshots of game data are derived from assets: keep them in the gitignored `exports/`, never commit them.
+10. The `.fx` shaders inside the level ZIPs are game files too: read them for reference only, never copy them into the repo.
 
 ## Game data
 - `HBM_PATH` in `.env.local` (gitignored): `C:\Program Files (x86)\Steam\steamapps\common\Hitman Blood Money`
@@ -37,6 +38,6 @@ Phase 1. Stop and report after each step.
 - [x] Step 0: recon (install structure, read BMEdit, `docs/FORMATS.md`)
 - [x] Step 1: read level ZIPs (CLI + viewer)
 - [x] Step 2: geometry (PRM) → local glTF export (placed static geometry).
-- [ ] Step 3: textures (TEX, DXT, mipmaps)
+- [x] Step 3: textures (TEX + MAT, DXT via S3TC with CPU fallback, mipmaps, PALN/I8/RGBA, alpha test/blend, ZBIA → polygonOffset). U8V8 skipped. Open: fake water/fog look, lighting, normal/specular maps.
 - [~] Step 4: scene (GMS/PRP, transforms). Done early: minimal PRP walk (tree + Matrix/Position), parent-chain composition, static-type filter. Still open: other properties, controllers.
 - [ ] Step 5: browser viewer with level select and free fly. Milestone: tutorial textured in the browser.

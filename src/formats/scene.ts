@@ -67,16 +67,39 @@ export function worldMatrices(prp: PrpFile, conv: MatrixConvention = DEFAULT_CON
   return out;
 }
 
+/**
+ * Glacier uses a left-handed (Direct3D) world; three.js and glTF are right-handed.
+ * Verified on M00: without this, sign texts read mirrored ("ATRIUM" backwards).
+ * Mirroring Z also turns the file's clockwise triangles into counter-clockwise ones,
+ * so indices can be used as stored.
+ */
+export const LEFT_TO_RIGHT_HANDED: Mat4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1]);
+
 export interface Placement {
   entity: GmsEntity;
   primitive: number;
+  /** World matrix in right-handed viewer space (LEFT_TO_RIGHT_HANDED applied). */
   world: Mat4;
 }
 
-/** Top-level groups that are not part of the playable level (menus/HUD, templates, the 2D map). */
+/**
+ * Top-level groups that are not part of the playable level (menus/HUD, templates).
+ * Note: `<Mxx>_MAP.zip` is NOT filtered by name: in M02 it holds the level itself, in M00 the
+ * in-game map. The in-game map is recognised by its materials instead (isHelperMaterial).
+ */
 export function isNonLevelGroup(name: string): boolean {
-  return /^AllLevels\//i.test(name) || /^CloneGroup_/i.test(name) || /_MAP\.zip$/i.test(name);
+  return /^AllLevels\//i.test(name) || /^CloneGroup_/i.test(name);
 }
+
+/**
+ * Materials that are not drawn as world geometry:
+ * - library paths `_Glacier/` (engine helpers: WorldColi, Collision, InsideBound, …) and `Screens/` (in-game map UI);
+ * - materials whose diffuse texture is under `_TEST/` (bright green `_TEST/Worldcoli` debug texture).
+ * Not a filter: the `AlwaysInShadowMaterialNNN` name. 603 of the 634 such materials on M00 have real textures.
+ * `diffuseTexture` is the name of the material's mapDiffuse texture, if known.
+ */
+export const isHelperMaterial = (name: string, diffuseTexture = ""): boolean =>
+  /^(_Glacier|Screens)\//i.test(name) || /^_TEST\//i.test(diffuseTexture);
 
 /**
  * One placement per GMS entity that has a primitive. `entities[i]` is PRP object i + 1.
@@ -103,7 +126,7 @@ export function placements(
       const t = top[idx]!;
       if (t > 0 && isNonLevelGroup(entities[t - 1]!.name)) continue;
     }
-    out.push({ entity: e, primitive: e.primitive, world: world[idx]! });
+    out.push({ entity: e, primitive: e.primitive, world: multiply(LEFT_TO_RIGHT_HANDED, world[idx]!) });
   }
   return out;
 }

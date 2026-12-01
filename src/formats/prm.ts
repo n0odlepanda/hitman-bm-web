@@ -22,6 +22,8 @@ export interface PrmPart {
   stride: number;
   /** xyz per vertex, in file units. */
   positions: Float32Array;
+  /** uv per vertex, or null for formats without UVs (stride 16). */
+  uvs: Float32Array | null;
   /** Triangle list. */
   indices: Uint16Array;
 }
@@ -46,6 +48,8 @@ export interface PrmPrimitive {
 
 const DESCRIPTION_MAGIC = 0x00070100; // bytes 00 01 07 00
 const KNOWN_STRIDES = [0x28, 0x24, 0x34, 0x10];
+/** Byte offset of the UV pair inside a vertex, per stride (see FORMATS.md §3). */
+const UV_OFFSET: Record<number, number | undefined> = { 0x28: 0x14, 0x24: 0x1c };
 
 export class PrmFile {
   readonly chunks: PrmChunk[];
@@ -158,11 +162,17 @@ export class PrmFile {
 
     const vc = this.chunk(vertexChunk);
     const positions = new Float32Array(vertexCount * 3);
+    const uvOff = UV_OFFSET[stride];
+    const uvs = uvOff === undefined ? null : new Float32Array(vertexCount * 2);
     for (let i = 0; i < vertexCount; i++) {
       const b = vc.offset + i * stride;
       positions[i * 3] = this.view.getFloat32(b, true);
       positions[i * 3 + 1] = this.view.getFloat32(b + 4, true);
       positions[i * 3 + 2] = this.view.getFloat32(b + 8, true);
+      if (uvs) {
+        uvs[i * 2] = this.view.getFloat32(b + uvOff!, true);
+        uvs[i * 2 + 1] = this.view.getFloat32(b + uvOff! + 4, true);
+      }
     }
 
     // Index chunk: u16 unknown, u16 index count, then u16 indices (triangle list).
@@ -175,7 +185,7 @@ export class PrmFile {
       if (idx >= vertexCount) return null;
       indices[i] = idx;
     }
-    return { vertexCount, vertexChunk, indexChunk, stride, positions, indices };
+    return { vertexCount, vertexChunk, indexChunk, stride, positions, uvs, indices };
   }
 
   /** Chunk sizes are padded to 16 bytes, so pick the stride whose padded size matches. */
