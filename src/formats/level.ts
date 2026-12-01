@@ -4,23 +4,25 @@
 import { extractZip, findAsset, listZip, type ZipEntry } from "./zip.ts";
 import { parseGmsEntities, type GmsEntity } from "./gms.ts";
 import { PrmFile } from "./prm.ts";
+import { parsePrp, type PrpFile } from "./prp.ts";
 
 export interface LevelGeometry {
   entries: ZipEntry[];
   entities: GmsEntity[];
   prm: PrmFile;
+  prp: PrpFile;
 }
 
 export function loadLevelGeometry(zip: ArrayBuffer | Uint8Array): LevelGeometry {
   const entries = listZip(zip);
-  const want = ["PRM", "GMS", "BUF"].map((ext) => {
+  const want = ["PRM", "GMS", "BUF", "PRP"].map((ext) => {
     const e = findAsset(entries, ext);
     if (!e) throw new Error(`Level ZIP has no .${ext}`);
     return e.name;
   });
   const files = extractZip(zip, (n) => want.includes(n));
-  const [prm, gms, buf] = want.map((n) => files.get(n)!);
-  return { entries, entities: parseGmsEntities(gms!, buf!), prm: new PrmFile(prm!) };
+  const [prm, gms, buf, prp] = want.map((n) => files.get(n)!);
+  return { entries, entities: parseGmsEntities(gms!, buf!), prm: new PrmFile(prm!), prp: parsePrp(prp!) };
 }
 
 /** Unique primitive ids referenced by GMS entities that the PRM can decode. */

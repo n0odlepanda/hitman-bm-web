@@ -1,8 +1,10 @@
 import { walk, type GameFileSource } from "./io/GameFileSource.ts";
 import { FileListSource, HandleSource, supportsDirectoryPicker } from "./io/PickerSource.ts";
 import { autoSelectSource } from "./io/selectSource.ts";
-import { loadLevelGeometry, type LevelGeometry } from "./formats/level.ts";
-import { buildLevel } from "./viewer/buildLevel.ts";
+import { loadLevelGeometry, referencedPrimitives, type LevelGeometry } from "./formats/level.ts";
+import type { MatrixConvention } from "./formats/scene.ts";
+import { typeName } from "./formats/types.ts";
+import { buildLevel, buildPrimitive } from "./viewer/buildLevel.ts";
 import { Viewer } from "./viewer/Viewer.ts";
 import type * as THREE from "three";
 
@@ -68,21 +70,79 @@ function showLevelList(src: GameFileSource, levels: LevelRef[]) {
 let viewer: Viewer | undefined;
 let current: { ref: LevelRef; level: LevelGeometry } | undefined;
 
+/** null = whole level, number = one primitive isolated (object browser). */
+let isolated: number | null = null;
+
 function rebuild() {
   if (!viewer || !current) return;
-  const built = buildLevel(current.level, {
-    colors: $<HTMLInputElement>("randomcolors").checked ? "random" : "grey",
-    highestLodOnly: $<HTMLInputElement>("lod0").checked,
-  });
+  const colors = $<HTMLInputElement>("randomcolors").checked ? "random" : "grey";
+  const highestLodOnly = $<HTMLInputElement>("lod0").checked;
+  // Dev: ?mx=swapCols|swapRows|swapColsT|swapRowsT to compare matrix conventions.
+  const mx = new URLSearchParams(location.search).get("mx") as MatrixConvention | null;
+  const built =
+    isolated === null
+      ? buildLevel(current.level, {
+          colors,
+          highestLodOnly,
+          levelOnly: $<HTMLInputElement>("levelonly").checked,
+          staticOnly: $<HTMLInputElement>("staticonly").checked,
+          ...(mx ? { convention: mx } : {}),
+        })
+      : buildPrimitive(current.level, isolated, { colors, highestLodOnly });
   built.object.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined;
     if (m) m.wireframe = $<HTMLInputElement>("wire").checked;
   });
   viewer.setLevel(built.object, built.focus);
+  if (isolated === null && new URLSearchParams(location.search).has("overview")) viewer.overview();
   const s = built.bounds.getSize(built.bounds.min.clone());
+  const tris = Math.round(built.triangles).toLocaleString("en");
   $("stats").textContent =
-    `${current.level.entities.length} entities · ${built.primitives} primitives · ${Math.round(built.triangles).toLocaleString("en")} triangles · ` +
-    `extent ${s.x.toFixed(0)} × ${s.y.toFixed(0)} × ${s.z.toFixed(0)}`;
+    isolated === null
+      ? `${current.level.entities.length} entities · ${built.placed} placed · ${built.primitives} primitives · ${tris} triangles`
+      : `primitive ${isolated} · ${tris} triangles · size ${s.x.toFixed(0)} × ${s.y.toFixed(0)} × ${s.z.toFixed(0)}`;
+  $("primInfo").textContent = isolated === null ? "" : describePrimitive(current.level, isolated);
+  $("showLevel").hidden = isolated === null;
+}
+
+function describePrimitive(level: LevelGeometry, id: number): string {
+  const p = level.prm.primitive(id);
+  const users = level.entities.filter((e) => e.primitive === id).map((e) => e.name);
+  const types = [...new Set(level.entities.filter((e) => e.primitive === id).map((e) => typeName(e.typeId)))];
+  const lines = [`used by ${users.length} (${types.join(", ")}): ${users.slice(0, 4).join(", ")}${users.length > 4 ? ", …" : ""}`];
+  for (const m of p.meshes) {
+    lines.push(`mesh #${m.chunk} tag 0x${m.tag.toString(16)} lod 0x${m.lodMask.toString(16)} mat ${m.material}`);
+    for (const part of m.parts) lines.push(`  ${part.vertexCount} v (stride ${part.stride}) #${part.vertexChunk} · ${part.indices.length / 3} tris #${part.indexChunk}`);
+  }
+  return lines.join("\n");
+}
+
+/** Object browser: unique primitives, labelled with the first entity that uses them. */
+function fillObjectBrowser(level: LevelGeometry) {
+  const firstUser = new Map<number, string>();
+  for (const e of level.entities) if (e.primitive && !firstUser.has(e.primitive)) firstUser.set(e.primitive, e.name);
+  const list = $<HTMLSelectElement>("objlist");
+  const filter = $<HTMLInputElement>("objfilter");
+  const all = referencedPrimitives(level).map((id) => ({ id, label: `${firstUser.get(id) ?? "?"}  #${id}` }));
+  all.sort((a, b) => a.label.localeCompare(b.label));
+  const render = () => {
+    const q = filter.value.trim().toLowerCase();
+    list.textContent = "";
+    for (const it of all) {
+      if (q && !it.label.toLowerCase().includes(q)) continue;
+      const opt = document.createElement("option");
+      opt.value = String(it.id);
+      opt.textContent = it.label;
+      list.appendChild(opt);
+    }
+    $("objcount").textContent = `${list.options.length} / ${all.length}`;
+  };
+  filter.oninput = render;
+  list.onchange = () => {
+    isolated = Number(list.value);
+    rebuild();
+  };
+  render();
 }
 
 async function openLevel(src: GameFileSource, ref: LevelRef) {
@@ -100,6 +160,8 @@ async function openLevel(src: GameFileSource, ref: LevelRef) {
     const t1 = performance.now();
     const level = loadLevelGeometry(zip);
     current = { ref, level };
+    isolated = null;
+    fillObjectBrowser(level);
     $("entries").textContent = level.entries.map((e) => `${e.name.padEnd(46)} ${fmtBytes(e.size).padStart(9)}`).join("\n");
     rebuild();
     console.info(`[level] ${ref.path}: read ${(t1 - t0).toFixed(0)} ms, parse+build ${(performance.now() - t1).toFixed(0)} ms`);
@@ -110,7 +172,13 @@ async function openLevel(src: GameFileSource, ref: LevelRef) {
   }
 }
 
-for (const id of ["randomcolors", "lod0", "wire"]) $(id).addEventListener("change", rebuild);
+for (const id of ["randomcolors", "lod0", "wire", "levelonly", "staticonly"]) $(id).addEventListener("change", rebuild);
+$("overview").onclick = () => viewer?.overview();
+$("showLevel").onclick = () => {
+  isolated = null;
+  $<HTMLSelectElement>("objlist").value = "";
+  rebuild();
+};
 $("back").onclick = () => {
   $("view").hidden = true;
   $("app").hidden = false;

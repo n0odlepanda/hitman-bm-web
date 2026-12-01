@@ -28,15 +28,23 @@
     <div id="view" hidden>
       <div id="canvas"></div>
       <div id="hud">
-        <div><button id="back">← Levels</button> <strong id="levelname"></strong></div>
+        <div><button id="back">← Levels</button> <button id="overview">Overview</button> <strong id="levelname"></strong></div>
         <div id="stats"></div>
         <div id="fps"></div>
         <div class="row">
           <label><input type="checkbox" id="randomcolors" checked /> random colours</label>
           <label><input type="checkbox" id="lod0" checked /> highest LOD only</label>
           <label><input type="checkbox" id="wire" /> wireframe</label>
+          <label><input type="checkbox" id="levelonly" checked /> level only (no menus/templates/map)</label>
+          <label><input type="checkbox" id="staticonly" checked /> static geometry only (no bounds, lights, helpers, characters)</label>
         </div>
         <div class="hint">Click to fly · WASD move · Space/E up · Ctrl/Q down · Shift fast · wheel speed · Esc release</div>
+        <details>
+          <summary>Object browser</summary>
+          <div class="row"><input id="objfilter" placeholder="filter by name…" /> <span id="objcount"></span> <button id="showLevel" hidden>Show whole level</button></div>
+          <select id="objlist" size="10"></select>
+          <pre id="primInfo"></pre>
+        </details>
         <details>
           <summary>ZIP entries</summary>
           <pre id="entries"></pre>

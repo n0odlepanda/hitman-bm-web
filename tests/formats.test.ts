@@ -5,6 +5,18 @@ import { findAsset, listZip } from "../src/formats/zip.ts";
 import { loadLevelGeometry, referencedPrimitives } from "../src/formats/level.ts";
 import { flattenPrimitive } from "../src/formats/mesh.ts";
 import { writeGlb } from "../src/formats/glb.ts";
+import { localMatrix, placements, worldMatrices } from "../src/formats/scene.ts";
+import { STATIC_GEOMETRY_TYPES } from "../src/formats/types.ts";
+
+const det3 = (m: Float32Array) =>
+  m[0]! * (m[5]! * m[10]! - m[9]! * m[6]!) - m[4]! * (m[1]! * m[10]! - m[9]! * m[2]!) + m[8]! * (m[1]! * m[6]! - m[5]! * m[2]!);
+
+describe("scene transforms", () => {
+  it("maps the stored rest matrix [0,0,1,0,1,0,1,0,0] to identity", () => {
+    const m = localMatrix(new Float32Array([0, 0, 1, 0, 1, 0, 1, 0, 0]), [1, 2, 3], "swapCols");
+    expect([...m]).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]);
+  });
+});
 
 describe("writeGlb", () => {
   it("writes a valid GLB header", () => {
@@ -45,6 +57,29 @@ describe.skipIf(!HBM)("M00_main (real install)", () => {
       for (const x of positions) expect(Number.isFinite(x) && Math.abs(x) < 1e6).toBe(true);
     }
     expect(tris).toBeGreaterThan(250_000);
+  });
+
+  it("walks the PRP object tree in GMS order", () => {
+    expect(level.prp.objects.length).toBe(level.entities.length + 1); // + implicit ROOT
+    expect(level.prp.objects[0]!.parent).toBe(-1);
+    expect(level.prp.objects.every((o) => o.transform)).toBe(true);
+    // ship02 is GMS entity 1 -> PRP object 2, child of M00__Backdrop (object 1)
+    expect(level.prp.objects[2]!.parent).toBe(1);
+    expect(level.prp.objects[2]!.transform!.position[0]).toBeCloseTo(-47045.3, 0);
+  });
+
+  it("composes proper world rotations", () => {
+    const world = worldMatrices(level.prp);
+    const bad = world.filter((m) => Math.abs(det3(m) - 1) > 0.05).length;
+    expect(bad).toBeLessThanOrEqual(6); // 6 objects store a degenerate/scaled matrix
+  });
+
+  it("places static level geometry", () => {
+    const pl = placements(level.entities, level.prp, { levelOnly: true, types: STATIC_GEOMETRY_TYPES });
+    expect(pl.length).toBeGreaterThan(3500);
+    // The world is Y-up: most objects keep their local Y on world +Y.
+    const upright = pl.filter((p) => p.world[5]! > 0.98).length;
+    expect(upright / pl.length).toBeGreaterThan(0.8);
   });
 
   it("decodes a known primitive (ship02)", () => {

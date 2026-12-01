@@ -16,6 +16,8 @@ import { listZip } from "../src/formats/zip.ts";
 import { loadLevelGeometry, referencedPrimitives } from "../src/formats/level.ts";
 import { flattenPrimitive } from "../src/formats/mesh.ts";
 import { writeGlb } from "../src/formats/glb.ts";
+import { placements } from "../src/formats/scene.ts";
+import { STATIC_GEOMETRY_TYPES } from "../src/formats/types.ts";
 
 function hbmRoot(): string {
   let p = process.env.HBM_PATH;
@@ -101,17 +103,29 @@ function prm(rel: string, id?: string) {
   console.log(`strides: ${[...strides].map(([s, n]) => `${s}:${n}`).join(" ")}  entities=${level.entities.length}`);
 }
 
+/** Export the placed static level geometry (world space, Y-up) as one GLB node per placement. */
 function glb(rel: string) {
   const level = loadLevelGeometry(readInstall(rel));
-  const meshes = referencedPrimitives(level).map((id) => {
-    const f = flattenPrimitive(level.prm.primitive(id), { highestLodOnly: true });
-    const h = (id * 2654435761) >>> 0;
-    return { name: `prim_${id}`, ...f, color: [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255] as [number, number, number] };
-  }).filter((m) => m.indices.length);
+  const cache = new Map<number, ReturnType<typeof flattenPrimitive>>();
+  const meshes = placements(level.entities, level.prp, { levelOnly: true, types: STATIC_GEOMETRY_TYPES })
+    .filter((p) => level.prm.isPrimitive(p.primitive))
+    .map((p) => {
+      let f = cache.get(p.primitive);
+      if (!f) cache.set(p.primitive, (f = flattenPrimitive(level.prm.primitive(p.primitive), { highestLodOnly: true })));
+      const w = p.world;
+      const pos = new Float32Array(f.positions.length);
+      for (let i = 0; i < pos.length; i += 3) {
+        const [x, y, z] = [f.positions[i]!, f.positions[i + 1]!, f.positions[i + 2]!];
+        for (let r = 0; r < 3; r++) pos[i + r] = w[r]! * x + w[4 + r]! * y + w[8 + r]! * z + w[12 + r]!;
+      }
+      const h = Math.imul(p.primitive, 2654435761) >>> 0;
+      return { name: p.entity.name, positions: pos, indices: f.indices, color: [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255] as [number, number, number] };
+    })
+    .filter((m) => m.indices.length);
   const out = path.resolve("exports", path.basename(rel).replace(/\.zip$/i, ".glb"));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, writeGlb(meshes));
-  console.log(`wrote ${out} (${meshes.length} meshes)`);
+  console.log(`wrote ${out} (${meshes.length} placed meshes)`);
 }
 
 const [cmd, ...args] = process.argv.slice(2);

@@ -49,7 +49,19 @@ export class Viewer {
     this.camera.updateProjectionMatrix();
   }
 
+  private focus = new THREE.Box3();
+
+  /** Camera high above the dense part of the level, looking down at an angle. */
+  overview() {
+    const c = this.focus.getCenter(new THREE.Vector3());
+    const size = this.focus.getSize(new THREE.Vector3());
+    const r = Math.max(size.x, size.z, 1000);
+    this.camera.position.set(c.x + r * 0.15, c.y + r * 1.1, c.z + r * 0.9);
+    this.controls.lookAt(c);
+  }
+
   setLevel(obj: THREE.Object3D, focus: THREE.Box3) {
+    this.focus = focus.clone();
     if (this.level) {
       this.scene.remove(this.level);
       this.level.traverse((o) => {

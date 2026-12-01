@@ -41,3 +41,6 @@ h2 { font-size: 1rem; color: #aaa; margin: 1.5rem 0 0.5rem; }
   position: absolute; inset: 0; display: grid; place-items: center;
   background: rgba(13, 13, 15, 0.7); font-size: 1rem;
 }
+#objfilter { font: inherit; background: #16161a; color: #ddd; border: 1px solid #333; padding: 0.2rem 0.4rem; flex: 1; }
+#objlist { width: 100%; font: inherit; font-size: 0.72rem; background: #16161a; color: #ddd; border: 1px solid #333; margin-top: 0.3rem; }
+#primInfo:empty { display: none; }

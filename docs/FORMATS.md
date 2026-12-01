@@ -113,7 +113,7 @@ The description header does **not** match BMEdit's `PRMDescriptionChunkBaseHeade
 | 0x28 | f32×3 position ✔, u8×4 packed normal, u32 colour, f32×2 UV, u8×4 packed tangent, u8×4 packed binormal, `CD CD CD CD` |
 | 0x34 | known from BMEdit, not seen in parts on M00 |
 
-**Coordinates are local, not world** ✔. Every primitive is stored around its own pivot. 1211 of 1706 primitives have their centre within 300 units of the origin, including large ones such as `Island_01`. Shared primitives (e.g. `Fc00B_CouchChairA_01`, used by 5 entities) prove that placement must come from elsewhere: per-entity **transforms in PRP** (§6). Glacier is Z-up (the viewer rotates −90° about X).
+**Coordinates are local, not world** ✔. Every primitive is stored around its own pivot. 1211 of 1706 primitives have their centre within 300 units of the origin, including large ones such as `Island_01`. Shared primitives (e.g. `Fc00B_CouchChairA_01`, used by 5 entities) prove that placement must come from elsewhere: per-entity **transforms in PRP** (§6). Geometry is **Y-up** ✔ (the chair's centre is at y = 52, and placed objects keep local Y on world +Y).
 
 **Worked example**, `ship02` (GMS primitive id 2723) ✔: description 2723 → list 2722 → mesh 2721 (tag `0x00080489`, material 646) → list 2720 → part 2719 = {4 vertices in chunk 2718 (stride 0x28), index chunk 303 (shared quad)}. *(An earlier version of this doc attributed chunks 2724–2726 to ship02; they belong to primitive 2730, `Cloud_14`.)*
 
@@ -151,7 +151,7 @@ Entity record (64 bytes) ✔ for the fields marked:
 
 ✔ On M00, 4928 of 7864 entities have a primitive id, all within the PRM chunk range. Examples: `ship02` → 2723, `Island_01` → 2736, `Fc00B_CouchChairA_01` → 13930.
 
-**Transforms are not in GMS.** Per BMEdit's type database (`Assets/g1/ZGEOM.json`), a `ZGEOM` has properties `Matrix` (`ZMatrix33F`) and `Position`; these live in **PRP**, one property block per GMS entity (~). Parent/child structure comes from GMS (`parentGeomIndex`, depth levels) ~.
+**Transforms and hierarchy are not in GMS** (as far as we use it). They come from **PRP** (§6). Entity *i* in GMS = PRP object *i + 1* ✔.
 
 **Open questions:** meaning of the flag byte, the other sections, how the hierarchy is encoded.
 
@@ -159,9 +159,9 @@ Entity record (64 bytes) ✔ for the fields marked:
 
 Starts with the ASCII string `0123456789abcdef`. Used as a string pool for GMS entity names ✔ (and probably other GMS data).
 
-## 6. PRP: properties ~
+## 6. PRP: properties ✔ (structure walk + transforms)
 
-Parsed in BMEdit by `PRP/PRPReader.cpp`, `PRPHeader.cpp`, `PRPByteCode*.cpp`, `PRPTokenTable.cpp`, `PRPZDefines.cpp`. Also HBM_PRPTool.
+Parsed in BMEdit by `PRP/PRPReader.cpp`, `PRPHeader.cpp`, `PRPByteCode.cpp`, `PRPTokenTable.cpp`, `PRPZDefines.cpp`, and mapped onto objects by `Scene/SceneObjectPropertiesLoader.cpp`. Our implementation (`src/formats/prp.ts`) only walks the stream far enough to get transforms and the object tree.
 
 **Header** ✔ (0x1F bytes):
 
@@ -169,13 +169,68 @@ Parsed in BMEdit by `PRP/PRPReader.cpp`, `PRPHeader.cpp`, `PRPByteCode*.cpp`, `P
 |---|---|---|---|
 | 0x00 | char[14] | `IOPacked v0.1\0` ✔ | |
 | 0x0E | u8 | "raw" flag | 0 |
-| 0x0F | u32 | flags | 13 |
-| 0x17 | u32 | total keys (size of the token table) | 1844 |
-| 0x1B | u32 | offset of the ZDefines section | `0x291B0` |
+| 0x0F | u32 | flags. Bit 2: strings are token-table indices | 13 |
+| 0x17 | u32 | total keys (token table has keys + 1 strings) | 1844 |
+| 0x1B | u32 | offset of the objects section, relative to 0x1F | `0x291B0` |
 
-After the header comes a table of NUL-terminated strings (seen: `ItemsGroup`, `ROOT\M00/M00_Character…`). The body is a **bytecode stream** of typed values (opcodes), interpreted against a type database (BMEdit `Assets/TypesRegistry.json` + `Assets/g1/*.json`) to produce each object's properties.
+Then the **token table**: NUL-terminated strings (`ItemsGroup`, `ROOT\M00/M00_Character…`).
 
-**Open questions:** opcode set (needs BMEdit `PRPOpCode` / `PRPByteCodeHandlers` reading in step 4), how objects map to GMS entities, ZDefines.
+At `0x1F + offset`: u32 object count (M00: 9140, ? not equal to entities + 1 = 7865; maybe it also counts controllers), then **ZDefines**, then the **instruction stream**.
+
+**Opcodes** ✔ (one byte, then operand). `0x80` set = "named" variant, same payload:
+
+| Op | Name | Operand |
+|---|---|---|
+| 01 / 81 | Array | i32 count, items…, `7C` EndArray |
+| 02 / 82 | BeginObject | – (ends at `7E`) |
+| 04 / 84 | Container | i32 count, items (no end marker) |
+| 05, 06, 07 | Char, Bool, Int8 | 1 byte |
+| 08 | Int16 | 2 bytes |
+| 09, 0A, 10 | Int32, Float32, Bitfield | 4 bytes |
+| 0B | Float64 | 8 bytes |
+| 0C / 8C | String | u32 token index (flag bit 2) or length + inline bytes |
+| 0D / 8D | RawData | u32 length + bytes |
+| 0E / 8E | Enum | 4 bytes |
+| 0F | StringArray | u32 count + count × u32 token |
+| 7C, 7D, 7E, 7F | EndArray, SkipMark, EndObject, EndOfStream | – |
+| 03 / 83 | Reference | not seen; BMEdit doesn't implement it either |
+
+**ZDefines** ✔: `Container(n)`, each `String name, Int32 kind, value`. Kind 2/3 = `Int32 len, Array(len) of Int32/Float32, EndArray`. Kind 0xC/0xE/0x10 = `String`. Kind 0x11 = `Container(m)` of `String`.
+
+**Object tree** ✔. Objects come depth-first, starting with an implicit **ROOT**, then exactly the GMS entities in GMS order. M00 visits 7865 objects = 7864 entities + ROOT, and the stream ends cleanly. Per object:
+
+```
+BeginObject  <properties of the object's type>  EndObject
+Container(c)  c × { String controllerName, BeginObject … EndObject }
+Container(k)  k × <child object>              <- the scene hierarchy
+```
+
+So **the parent/child hierarchy comes from PRP**: depth up to 10 on M00. Top-level groups under ROOT on M00: `M00__Backdrop`, `M00/M00_Characters.zip` (the actual level, despite its name), `M00/M00_MAP.zip` (2D map), `M00/M00_Effects.zip`, `AllLevels/mainsceneincludes.zip` (menus, HUD), ~60 `CloneGroup_*` (templates for weapons and effects), plus audio/briefing/postfilter groups.
+
+**Properties.** Every scene type derives from **ZGEOM**, whose properties come first (BMEdit `Assets/g1/ZGEOM.json`): `BoundingBox` (EBoundingBox), `Matrix` (ZMatrix33F = Array of 9 Float32), `Position` (ZVector3F = Array of 3 Float32), `IsInactive` (Bool), `PrimId` (Int32). ✔ The first 9-float array at depth 0 of an object block, followed directly by a 3-float array, is found in all 7865 objects.
+
+### Transforms ✔
+
+- **Positions are local to the parent object.** Under the 201 parents with a non-zero position, 511 of 551 children have small offsets, and none sit near their parent in world space. World = parent world × local, composed along the PRP tree.
+- **The 3×3 is stored with X and Z swapped.** All stored matrices have det −1 (7859/7865; 6 degenerate). "No rotation" is stored as `[0,0,1, 0,1,0, 1,0,0]`, which appears 1596 times among mesh entities, while true identity never appears. Reading the 9 floats as columns c0, c1, c2 (BMEdit's ZMatrix33F mapping: `$0=M00, $1=M10, $2=M20`, …), the proper rotation is **[c2 c1 c0]** (`swapCols` in `src/formats/scene.ts`).
+- **How the convention was chosen:** count world-space vertex positions shared between different placed objects (modular walls and floors meet exactly). swapCols 27 696, swapColsT 26 846, swapRowsT 19 930, swapRows 19 821. All four give det +1 and the same upright set, so they only differ in the ~550 rotated objects.
+- **The world is Y-up**, like the PRM geometry. With swapCols, 3423 placed static objects map local Y exactly onto world +Y.
+
+### Type ids → classes
+
+From BMEdit `Assets/TypesRegistry.json`. Entities with a primitive on M00:
+
+| Type | Class | Count | Rendered as level geometry? |
+|---|---|---|---|
+| `0x200002` | ZSTDOBJ | 4187 | yes |
+| `0x200006` | ZLNKOBJ | 49 | yes |
+| `0x200027` | ZIKLNKOBJ | 6 | yes |
+| `0x20001C` | ZBOUND | 76 | no (invisible volumes, e.g. `InsideBound_*`) |
+| `0x8000xx` | lights (ZOMNILIGHT, ZSPOTLIGHT, …) | ~290 | no (light volume meshes) |
+| `0x200110` | ZSHADOWMESHOBJ | 61 | no (fake shadows) |
+| `0x2000E5` | ZParticleTemplate | 114 | no |
+| `0x2003E9`, `0x2003E8` | ZHM3Actor, ZHitman3 | 40 | no (characters, later phase) |
+| others | movement guides, map icons, boids, cloth, accessories | | no |
 
 ## 7. TEX: textures ✔ (container + entry header)
 
@@ -222,6 +277,6 @@ Not in BMEdit. Layout from ReHitmanTools (GPLv2, reference only), confirmed on M
 | `.ZGF` | 17 bytes, contains `TFGZ` ("ZGFT" reversed). Dummy per BMEdit. |
 | `pc_eng.str` | Magic `IOISNDSTREAM`. Audio. |
 
-## Rendering pipeline (plan)
+## Rendering pipeline
 
-ZIP (fflate) → GMS entities (name, primitive id, type) + PRP properties (matrix + position) → PRM primitive (meshes: vertices + indices) + MAT/TEX (textures) → Three.js scene.
+ZIP (fflate) → GMS entities (name, primitive id, type) + PRP tree (parent, matrix, position) → world matrices → PRM primitive (meshes: vertices + indices) → Three.js scene ✔. Next: MAT/TEX for textures.
